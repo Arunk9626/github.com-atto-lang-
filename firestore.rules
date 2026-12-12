@@ -1,0 +1,658 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Primitive Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'arunk9626@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function memberPath(orgId, uid) {
+      return /databases/$(database)/documents/organizations/$(orgId)/members/$(uid);
+    }
+
+    function isActiveOrgMember(orgId) {
+      return isVerifiedUser() &&
+        exists(memberPath(orgId, request.auth.uid)) &&
+        get(memberPath(orgId, request.auth.uid)).data.status == 'Active';
+    }
+
+    function orgRole(orgId) {
+      return get(memberPath(orgId, request.auth.uid)).data.role;
+    }
+
+    function isOrgAdmin(orgId) {
+      return isActiveOrgMember(orgId) && orgRole(orgId) == 'Organization Admin';
+    }
+
+    function isOrgAnalyst(orgId) {
+      return isActiveOrgMember(orgId) && orgRole(orgId) == 'Security Analyst';
+    }
+
+    function isValidRole(role) {
+      return role in [
+        'SST Super Admin',
+        'Organization Admin',
+        'Security Analyst',
+        'Read-only Auditor',
+        'Support Agent'
+      ];
+    }
+
+    function isValidSeverity(sev) {
+      return sev in ['Critical', 'High', 'Medium', 'Low'];
+    }
+
+    function isValidDataOrigin(origin) {
+      return origin in ['DEMO', 'ESTIMATED', 'REAL'];
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserOrgLink(data, orgId) {
+      return data.keys().hasAll(['orgId', 'orgName', 'role', 'status', 'createdAt'])
+        && data.keys().hasOnly(['orgId', 'orgName', 'role', 'status', 'createdAt'])
+        && data.orgId == orgId
+        && data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 140
+        && isValidRole(data.role)
+        && data.status in ['Active', 'Invited', 'Suspended']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOrganization(data, orgId) {
+      return data.keys().hasAll([
+          'id', 'name', 'industry', 'planName', 'endpointLimit',
+          'trialStatus', 'trialDaysRemaining', 'isDemo', 'ownerUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'industry', 'planName', 'endpointLimit',
+          'trialStatus', 'trialDaysRemaining', 'isDemo', 'ownerUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == orgId
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && data.industry is string && data.industry.size() >= 2 && data.industry.size() <= 100
+        && data.planName in ['Starter', 'Professional', 'Business', 'Enterprise']
+        && data.endpointLimit is number && data.endpointLimit >= 1 && data.endpointLimit <= 100000
+        && data.trialStatus in ['Demo Preview', 'Active Trial', 'Subscribed']
+        && data.trialDaysRemaining is number && data.trialDaysRemaining >= 0 && data.trialDaysRemaining <= 365
+        && data.isDemo is bool
+        && isValidId(data.ownerUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, orgId, memberUid) {
+      return data.keys().hasAll([
+          'uid', 'organization_id', 'email', 'displayName',
+          'role', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'organization_id', 'email', 'displayName',
+          'role', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == memberUid
+        && data.organization_id == orgId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isValidRole(data.role)
+        && data.status in ['Active', 'Invited', 'Suspended']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvitation(data, inviteId) {
+      return data.keys().hasAll([
+          'id', 'organization_id', 'orgName', 'email', 'role',
+          'status', 'invitedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'organization_id', 'orgName', 'email', 'role',
+          'status', 'invitedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id == inviteId
+        && isValidId(data.organization_id)
+        && data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 140
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.role in ['Organization Admin', 'Security Analyst', 'Read-only Auditor', 'Support Agent']
+        && data.status in ['Pending', 'Accepted', 'Revoked']
+        && isValidId(data.invitedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEndpoint(data, orgId, endpointId) {
+      return data.keys().hasAll([
+          'id', 'organization_id', 'hostname', 'os', 'osVersion', 'ipAddress',
+          'ownerName', 'ownerEmail', 'department', 'location', 'agentStatus',
+          'protectionStatus', 'primaryVendor', 'lastSeenAt', 'lastDefinitionUpdateAt',
+          'riskScore', 'openVulnerabilities', 'installedSoftwareCount', 'dataOrigin',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'organization_id', 'hostname', 'os', 'osVersion', 'ipAddress',
+          'ownerName', 'ownerEmail', 'department', 'location', 'agentStatus',
+          'protectionStatus', 'primaryVendor', 'lastSeenAt', 'lastDefinitionUpdateAt',
+          'riskScore', 'openVulnerabilities', 'installedSoftwareCount', 'dataOrigin',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == endpointId
+        && data.organization_id == orgId
+        && data.hostname is string && data.hostname.size() >= 2 && data.hostname.size() <= 160
+        && data.os is string && data.os.size() >= 2 && data.os.size() <= 100
+        && data.osVersion is string && data.osVersion.size() >= 1 && data.osVersion.size() <= 80
+        && data.ipAddress is string && data.ipAddress.size() >= 3 && data.ipAddress.size() <= 64
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 254
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 100
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+        && data.agentStatus in ['Healthy', 'Degraded', 'Offline']
+        && data.protectionStatus in ['Protected', 'Attention Required', 'At Risk']
+        && data.primaryVendor is string && data.primaryVendor.size() >= 2 && data.primaryVendor.size() <= 100
+        && data.lastSeenAt is string && data.lastSeenAt.size() >= 10 && data.lastSeenAt.size() <= 40
+        && data.lastDefinitionUpdateAt is string && data.lastDefinitionUpdateAt.size() >= 10 && data.lastDefinitionUpdateAt.size() <= 40
+        && data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100
+        && data.openVulnerabilities is number && data.openVulnerabilities >= 0 && data.openVulnerabilities <= 10000
+        && data.installedSoftwareCount is number && data.installedSoftwareCount >= 0 && data.installedSoftwareCount <= 50000
+        && isValidDataOrigin(data.dataOrigin)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSecurityEvent(data, orgId, eventId) {
+      return data.keys().hasAll([
+          'id', 'organization_id', 'source_vendor', 'source_event_id', 'event_type',
+          'severity', 'title', 'description', 'endpoint_id', 'endpointHostname',
+          'occurred_at', 'acknowledged', 'dataOrigin', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'organization_id', 'source_vendor', 'source_event_id', 'event_type',
+          'severity', 'title', 'description', 'endpoint_id', 'endpointHostname',
+          'occurred_at', 'acknowledged', 'correlatedIncidentId', 'dataOrigin',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == eventId
+        && data.organization_id == orgId
+        && data.source_vendor is string && data.source_vendor.size() >= 2 && data.source_vendor.size() <= 100
+        && data.source_event_id is string && data.source_event_id.size() >= 2 && data.source_event_id.size() <= 120
+        && data.event_type in ['EDR/XDR', 'DLP - USB', 'DLP - Cloud', 'DLP - Email', 'Vulnerability', 'Policy']
+        && isValidSeverity(data.severity)
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 200
+        && data.description is string && data.description.size() >= 3 && data.description.size() <= 2000
+        && data.endpoint_id is string && data.endpoint_id.size() >= 1 && data.endpoint_id.size() <= 128
+        && data.endpointHostname is string && data.endpointHostname.size() >= 2 && data.endpointHostname.size() <= 160
+        && data.occurred_at is string && data.occurred_at.size() >= 10 && data.occurred_at.size() <= 40
+        && data.acknowledged is bool
+        && (!('correlatedIncidentId' in data) || (data.correlatedIncidentId is string && data.correlatedIncidentId.size() <= 128))
+        && isValidDataOrigin(data.dataOrigin)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIncident(data, orgId, incidentId) {
+      return data.keys().hasAll([
+          'id', 'organization_id', 'referenceCode', 'title', 'summary',
+          'severity', 'status', 'assigneeName', 'endpointHostname',
+          'sourceVendor', 'recommendedAction', 'dataOrigin', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'organization_id', 'referenceCode', 'title', 'summary',
+          'severity', 'status', 'assigneeName', 'endpointHostname',
+          'sourceVendor', 'recommendedAction', 'dataOrigin', 'createdAt', 'updatedAt'
+        ])
+        && data.id == incidentId
+        && data.organization_id == orgId
+        && data.referenceCode is string && data.referenceCode.size() >= 3 && data.referenceCode.size() <= 40
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 200
+        && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 2500
+        && isValidSeverity(data.severity)
+        && data.status in ['Open', 'Investigating', 'Escalated', 'Resolved', 'Closed']
+        && data.assigneeName is string && data.assigneeName.size() >= 1 && data.assigneeName.size() <= 120
+        && data.endpointHostname is string && data.endpointHostname.size() >= 2 && data.endpointHostname.size() <= 160
+        && data.sourceVendor is string && data.sourceVendor.size() >= 2 && data.sourceVendor.size() <= 100
+        && data.recommendedAction is string && data.recommendedAction.size() >= 3 && data.recommendedAction.size() <= 1500
+        && isValidDataOrigin(data.dataOrigin)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIncidentComment(data, commentId) {
+      return data.keys().hasAll(['id', 'authorUid', 'authorName', 'authorRole', 'body', 'createdAt'])
+        && data.keys().hasOnly(['id', 'authorUid', 'authorName', 'authorRole', 'body', 'createdAt'])
+        && data.id == commentId
+        && data.authorUid == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && isValidRole(data.authorRole)
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVulnerability(data, orgId, vulnId) {
+      return data.keys().hasAll([
+          'id', 'organization_id', 'cveId', 'packageOrProduct', 'severity',
+          'cvssScore', 'exploitObserved', 'affectedEndpointsCount',
+          'remediationOwner', 'status', 'detectedAt', 'dataOrigin'
+        ])
+        && data.keys().hasOnly([
+          'id', 'organization_id', 'cveId', 'packageOrProduct', 'severity',
+          'cvssScore', 'exploitObserved', 'affectedEndpointsCount',
+          'remediationOwner', 'status', 'detectedAt', 'dataOrigin'
+        ])
+        && data.id == vulnId
+        && data.organization_id == orgId
+        && data.cveId is string && data.cveId.size() >= 4 && data.cveId.size() <= 40
+        && data.packageOrProduct is string && data.packageOrProduct.size() >= 2 && data.packageOrProduct.size() <= 140
+        && isValidSeverity(data.severity)
+        && data.cvssScore is number && data.cvssScore >= 0 && data.cvssScore <= 10
+        && data.exploitObserved is bool
+        && data.affectedEndpointsCount is number && data.affectedEndpointsCount >= 0 && data.affectedEndpointsCount <= 100000
+        && data.remediationOwner is string && data.remediationOwner.size() >= 1 && data.remediationOwner.size() <= 120
+        && data.status in ['Open', 'In Remediation', 'Mitigated']
+        && data.detectedAt is string && data.detectedAt.size() >= 10 && data.detectedAt.size() <= 40
+        && isValidDataOrigin(data.dataOrigin);
+    }
+
+    function isValidAuditLog(data, orgId, logId) {
+      return data.keys().hasAll([
+          'id', 'organization_id', 'actorUid', 'actorEmail', 'actorRole',
+          'action', 'resourceType', 'resourceId', 'details', 'occurredAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'organization_id', 'actorUid', 'actorEmail', 'actorRole',
+          'action', 'resourceType', 'resourceId', 'details', 'occurredAt'
+        ])
+        && data.id == logId
+        && data.organization_id == orgId
+        && data.actorUid == request.auth.uid
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 254
+        && isValidRole(data.actorRole)
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 120
+        && data.resourceType is string && data.resourceType.size() >= 2 && data.resourceType.size() <= 80
+        && data.resourceId is string && data.resourceId.size() >= 1 && data.resourceId.size() <= 128
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 500
+        && data.occurredAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Connection Probe Doc (read-only single-doc check for SDK verification)
+    // -------------------------------------------------------------------------
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Super Admin Registry
+    // -------------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isOwner(adminUid) || isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create, update, delete: if isSuperAdmin() && isValidId(adminUid);
+    }
+
+    // -------------------------------------------------------------------------
+    // Users (Split Public / Private PII Isolation)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserPublic(incoming(), userId)
+        && (isOwner(userId) || isSuperAdmin())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+
+      match /private/info {
+        allow get: if isOwner(userId) || isSuperAdmin();
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidUserPrivate(incoming(), userId)
+          && (isOwner(userId) || isSuperAdmin())
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /org_links/{orgId} {
+        allow get: if isValidId(orgId) && (isOwner(userId) || isSuperAdmin());
+        allow list: if isOwner(userId) || isSuperAdmin();
+        allow create: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidUserOrgLink(incoming(), orgId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/organizations/$(orgId)/members/$(userId))
+          && (
+            (isOwner(userId) && incoming().role == 'Organization Admin' && incoming().status == 'Active') ||
+            (isOwner(userId) && incoming().role == getAfter(/databases/$(database)/documents/organizations/$(orgId)/members/$(userId)).data.role) ||
+            isOrgAdmin(orgId) ||
+            isSuperAdmin()
+          );
+        allow update: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidUserOrgLink(incoming(), orgId)
+          && (isOrgAdmin(orgId) || isSuperAdmin())
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['orgName', 'role', 'status']);
+        allow delete: if isValidId(orgId) && (isOrgAdmin(orgId) || isSuperAdmin());
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Invitations (Email-Bound, Zero Role Escalation)
+    // -------------------------------------------------------------------------
+    match /invitations/{inviteId} {
+      allow get: if isValidId(inviteId) && isVerifiedUser() && (
+        existing().email == request.auth.token.email ||
+        isOrgAdmin(existing().organization_id) ||
+        isSuperAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.email == request.auth.token.email ||
+        isOrgAdmin(resource.data.organization_id) ||
+        isSuperAdmin()
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidInvitation(incoming(), inviteId)
+        && incoming().invitedByUid == request.auth.uid
+        && incoming().status == 'Pending'
+        && (isOrgAdmin(incoming().organization_id) || isSuperAdmin())
+        && exists(/databases/$(database)/documents/organizations/$(incoming().organization_id))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidInvitation(incoming(), inviteId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().status == 'Pending'
+            && existing().email == request.auth.token.email
+            && incoming().status == 'Accepted'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/organizations/$(existing().organization_id)/members/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/organizations/$(existing().organization_id)/members/$(request.auth.uid)).data.role == existing().role
+          )
+          || (
+            (isOrgAdmin(existing().organization_id) || isSuperAdmin())
+            && incoming().status == 'Revoked'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(inviteId) && (isOrgAdmin(existing().organization_id) || isSuperAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // Organizations & Multi-Tenant Subcollections (Master Gate Enforced)
+    // -------------------------------------------------------------------------
+    match /organizations/{orgId} {
+      allow get: if isValidId(orgId) && (isActiveOrgMember(orgId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(orgId)
+        && isValidOrganization(incoming(), orgId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid));
+      allow update: if isVerifiedUser()
+        && isValidId(orgId)
+        && isValidOrganization(incoming(), orgId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOrgAdmin(orgId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'industry', 'updatedAt'])) ||
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'industry', 'planName', 'endpointLimit', 'trialStatus', 'trialDaysRemaining', 'updatedAt']))
+        );
+      allow delete: if isValidId(orgId) && isSuperAdmin();
+
+      // Organization Members
+      match /members/{memberUid} {
+        allow get: if isValidId(orgId) && isValidId(memberUid) && (
+          isOwner(memberUid) || isActiveOrgMember(orgId) || isSuperAdmin()
+        );
+        allow list: if isActiveOrgMember(orgId) || isSuperAdmin();
+        allow create: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(memberUid)
+          && isValidMember(incoming(), orgId, memberUid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            // Bootstrap creator as first Organization Admin atomically with org creation
+            (
+              isOwner(memberUid)
+              && incoming().role == 'Organization Admin'
+              && incoming().status == 'Active'
+              && existsAfter(/databases/$(database)/documents/organizations/$(orgId))
+              && getAfter(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid
+            )
+            // Or accept a valid email-bound invitation
+            || (
+              isOwner(memberUid)
+              && incoming().email == request.auth.token.email
+              && incoming().status == 'Active'
+              && incoming().role != 'SST Super Admin'
+            )
+            || (
+              (isOrgAdmin(orgId) || isSuperAdmin())
+              && (incoming().role != 'SST Super Admin' || isSuperAdmin())
+            )
+          );
+        allow update: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(memberUid)
+          && isValidMember(incoming(), orgId, memberUid)
+          && (isOrgAdmin(orgId) || isSuperAdmin())
+          && (incoming().role != 'SST Super Admin' || isSuperAdmin())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'updatedAt']);
+        allow delete: if isValidId(orgId) && isValidId(memberUid) && (isOrgAdmin(orgId) || isSuperAdmin());
+      }
+
+      // Managed Endpoints
+      match /endpoints/{endpointId} {
+        allow get: if isValidId(orgId) && isValidId(endpointId) && (isActiveOrgMember(orgId) || isSuperAdmin());
+        allow list: if isActiveOrgMember(orgId) || isSuperAdmin();
+        allow create: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(endpointId)
+          && isValidEndpoint(incoming(), orgId, endpointId)
+          && (isOrgAdmin(orgId) || isOrgAnalyst(orgId) || isSuperAdmin())
+          && exists(/databases/$(database)/documents/organizations/$(orgId))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(endpointId)
+          && isValidEndpoint(incoming(), orgId, endpointId)
+          && (isOrgAdmin(orgId) || isOrgAnalyst(orgId) || isSuperAdmin())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'agentStatus', 'protectionStatus', 'lastSeenAt', 'lastDefinitionUpdateAt',
+            'riskScore', 'openVulnerabilities', 'updatedAt'
+          ]);
+        allow delete: if isValidId(orgId) && isValidId(endpointId) && (isOrgAdmin(orgId) || isSuperAdmin());
+      }
+
+      // Normalized Security Events
+      match /security_events/{eventId} {
+        allow get: if isValidId(orgId) && isValidId(eventId) && (isActiveOrgMember(orgId) || isSuperAdmin());
+        allow list: if isActiveOrgMember(orgId) || isSuperAdmin();
+        allow create: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(eventId)
+          && isValidSecurityEvent(incoming(), orgId, eventId)
+          && (isOrgAdmin(orgId) || isOrgAnalyst(orgId) || isSuperAdmin())
+          && exists(/databases/$(database)/documents/organizations/$(orgId))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(eventId)
+          && isValidSecurityEvent(incoming(), orgId, eventId)
+          && (isOrgAdmin(orgId) || isOrgAnalyst(orgId) || isSuperAdmin())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['acknowledged', 'correlatedIncidentId', 'updatedAt']);
+        allow delete: if isValidId(orgId) && isValidId(eventId) && (isOrgAdmin(orgId) || isSuperAdmin());
+      }
+
+      // Incidents & Comments
+      match /incidents/{incidentId} {
+        allow get: if isValidId(orgId) && isValidId(incidentId) && (isActiveOrgMember(orgId) || isSuperAdmin());
+        allow list: if isActiveOrgMember(orgId) || isSuperAdmin();
+        allow create: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(incidentId)
+          && isValidIncident(incoming(), orgId, incidentId)
+          && (isOrgAdmin(orgId) || isOrgAnalyst(orgId) || isSuperAdmin())
+          && exists(/databases/$(database)/documents/organizations/$(orgId))
+          && incoming().status == 'Open'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(incidentId)
+          && isValidIncident(incoming(), orgId, incidentId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              (isOrgAdmin(orgId) || isSuperAdmin())
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'assigneeName', 'summary', 'recommendedAction', 'updatedAt'
+              ])
+            )
+            || (
+              isOrgAnalyst(orgId)
+              && existing().status != 'Closed'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'assigneeName', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(orgId) && isValidId(incidentId) && (isOrgAdmin(orgId) || isSuperAdmin());
+
+        match /comments/{commentId} {
+          allow get: if isValidId(orgId) && isValidId(incidentId) && isValidId(commentId) && (
+            isActiveOrgMember(orgId) || isSuperAdmin()
+          );
+          allow list: if isActiveOrgMember(orgId) || isSuperAdmin();
+          allow create: if isVerifiedUser()
+            && isValidId(orgId)
+            && isValidId(incidentId)
+            && isValidId(commentId)
+            && isValidIncidentComment(incoming(), commentId)
+            && (isOrgAdmin(orgId) || isOrgAnalyst(orgId) || isSuperAdmin())
+            && exists(/databases/$(database)/documents/organizations/$(orgId)/incidents/$(incidentId))
+            && incoming().createdAt == request.time;
+          allow update, delete: if false;
+        }
+      }
+
+      // Vulnerabilities
+      match /vulnerabilities/{vulnId} {
+        allow get: if isValidId(orgId) && isValidId(vulnId) && (isActiveOrgMember(orgId) || isSuperAdmin());
+        allow list: if isActiveOrgMember(orgId) || isSuperAdmin();
+        allow create: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(vulnId)
+          && isValidVulnerability(incoming(), orgId, vulnId)
+          && (isOrgAdmin(orgId) || isOrgAnalyst(orgId) || isSuperAdmin())
+          && exists(/databases/$(database)/documents/organizations/$(orgId));
+        allow update: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(vulnId)
+          && isValidVulnerability(incoming(), orgId, vulnId)
+          && (isOrgAdmin(orgId) || isOrgAnalyst(orgId) || isSuperAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'remediationOwner', 'affectedEndpointsCount']);
+        allow delete: if isValidId(orgId) && isValidId(vulnId) && (isOrgAdmin(orgId) || isSuperAdmin());
+      }
+
+      // Immutable Audit Logs
+      match /audit_logs/{logId} {
+        allow get: if isValidId(orgId) && isValidId(logId) && (isActiveOrgMember(orgId) || isSuperAdmin());
+        allow list: if isActiveOrgMember(orgId) || isSuperAdmin();
+        allow create: if isVerifiedUser()
+          && isValidId(orgId)
+          && isValidId(logId)
+          && isValidAuditLog(incoming(), orgId, logId)
+          && (isActiveOrgMember(orgId) || isSuperAdmin())
+          && exists(/databases/$(database)/documents/organizations/$(orgId))
+          && incoming().occurredAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

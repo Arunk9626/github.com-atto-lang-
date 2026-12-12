@@ -1,0 +1,268 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Non-PII public user profile metadata",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII user details (email) restricted to owner or Super Admin",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "UserOrgLink": {
+      "title": "UserOrgLink",
+      "description": "User-scoped index of organizations the user is a member of",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "role": { "type": "string", "enum": ["SST Super Admin", "Organization Admin", "Security Analyst", "Read-only Auditor", "Support Agent"] },
+        "status": { "type": "string", "enum": ["Active", "Invited", "Suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "orgName", "role", "status", "createdAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Independent tenant organization record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "industry": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "planName": { "type": "string", "enum": ["Starter", "Professional", "Business", "Enterprise"] },
+        "endpointLimit": { "type": "number" },
+        "trialStatus": { "type": "string", "enum": ["Demo Preview", "Active Trial", "Subscribed"] },
+        "trialDaysRemaining": { "type": "number" },
+        "isDemo": { "type": "boolean" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "industry", "planName", "endpointLimit", "trialStatus", "trialDaysRemaining", "isDemo", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "OrgMember": {
+      "title": "OrgMember",
+      "description": "Tenant membership and RBAC role assignment",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organization_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["SST Super Admin", "Organization Admin", "Security Analyst", "Read-only Auditor", "Support Agent"] },
+        "status": { "type": "string", "enum": ["Active", "Invited", "Suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "organization_id", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "Endpoint": {
+      "title": "Endpoint",
+      "description": "Tenant-owned managed endpoint inventory record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organization_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostname": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "os": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "osVersion": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "ipAddress": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerEmail": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "agentStatus": { "type": "string", "enum": ["Healthy", "Degraded", "Offline"] },
+        "protectionStatus": { "type": "string", "enum": ["Protected", "Attention Required", "At Risk"] },
+        "primaryVendor": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "lastDefinitionUpdateAt": { "type": "string", "format": "date-time" },
+        "riskScore": { "type": "number" },
+        "openVulnerabilities": { "type": "number" },
+        "installedSoftwareCount": { "type": "number" },
+        "dataOrigin": { "type": "string", "enum": ["DEMO", "ESTIMATED", "REAL"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organization_id", "hostname", "os", "osVersion", "ipAddress", "ownerName", "ownerEmail", "department", "location", "agentStatus", "protectionStatus", "primaryVendor", "lastSeenAt", "lastDefinitionUpdateAt", "riskScore", "openVulnerabilities", "installedSoftwareCount", "dataOrigin", "createdAt", "updatedAt"]
+    },
+    "SecurityEvent": {
+      "title": "SecurityEvent",
+      "description": "Normalized multi-vendor security event scoped to an organization",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organization_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "source_vendor": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "source_event_id": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "event_type": { "type": "string", "enum": ["EDR/XDR", "DLP - USB", "DLP - Cloud", "DLP - Email", "Vulnerability", "Policy"] },
+        "severity": { "type": "string", "enum": ["Critical", "High", "Medium", "Low"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "description": { "type": "string", "minLength": 3, "maxLength": 2000 },
+        "endpoint_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "endpointHostname": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "occurred_at": { "type": "string", "format": "date-time" },
+        "acknowledged": { "type": "boolean" },
+        "dataOrigin": { "type": "string", "enum": ["DEMO", "ESTIMATED", "REAL"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organization_id", "source_vendor", "source_event_id", "event_type", "severity", "title", "description", "endpoint_id", "endpointHostname", "occurred_at", "acknowledged", "dataOrigin", "createdAt", "updatedAt"]
+    },
+    "Incident": {
+      "title": "Incident",
+      "description": "Security incident record with lifecycle status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organization_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referenceCode": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "summary": { "type": "string", "minLength": 3, "maxLength": 2500 },
+        "severity": { "type": "string", "enum": ["Critical", "High", "Medium", "Low"] },
+        "status": { "type": "string", "enum": ["Open", "Investigating", "Escalated", "Resolved", "Closed"] },
+        "assigneeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "endpointHostname": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "sourceVendor": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "recommendedAction": { "type": "string", "minLength": 3, "maxLength": 1500 },
+        "dataOrigin": { "type": "string", "enum": ["DEMO", "ESTIMATED", "REAL"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organization_id", "referenceCode", "title", "summary", "severity", "status", "assigneeName", "endpointHostname", "sourceVendor", "recommendedAction", "dataOrigin", "createdAt", "updatedAt"]
+    },
+    "IncidentComment": {
+      "title": "IncidentComment",
+      "description": "Analyst comment attached to a security incident",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorRole": { "type": "string", "enum": ["SST Super Admin", "Organization Admin", "Security Analyst", "Read-only Auditor", "Support Agent"] },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authorUid", "authorName", "authorRole", "body", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable tenant-scoped audit trail entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organization_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "actorRole": { "type": "string", "enum": ["SST Super Admin", "Organization Admin", "Security Analyst", "Read-only Auditor", "Support Agent"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "resourceType": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "resourceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "occurredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organization_id", "actorUid", "actorEmail", "actorRole", "action", "resourceType", "resourceId", "details", "occurredAt"]
+    },
+    "Vulnerability": {
+      "title": "Vulnerability",
+      "description": "Tracked CVE vulnerability scoped to an organization",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organization_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cveId": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "packageOrProduct": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "severity": { "type": "string", "enum": ["Critical", "High", "Medium", "Low"] },
+        "cvssScore": { "type": "number" },
+        "exploitObserved": { "type": "boolean" },
+        "affectedEndpointsCount": { "type": "number" },
+        "remediationOwner": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Open", "In Remediation", "Mitigated"] },
+        "detectedAt": { "type": "string", "format": "date-time" },
+        "dataOrigin": { "type": "string", "enum": ["DEMO", "ESTIMATED", "REAL"] }
+      },
+      "required": ["id", "organization_id", "cveId", "packageOrProduct", "severity", "cvssScore", "exploitObserved", "affectedEndpointsCount", "remediationOwner", "status", "detectedAt", "dataOrigin"]
+    },
+    "OrganizationInvitation": {
+      "title": "OrganizationInvitation",
+      "description": "Pending role invitation scoped to an organization and target email",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organization_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "role": { "type": "string", "enum": ["Organization Admin", "Security Analyst", "Read-only Auditor", "Support Agent"] },
+        "status": { "type": "string", "enum": ["Pending", "Accepted", "Revoked"] },
+        "invitedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organization_id", "orgName", "email", "role", "status", "invitedByUid", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public non-PII user display metadata"
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "PII user profile fields strictly scoped to owner or Super Admin"
+    },
+    "/users/{userId}/org_links/{orgId}": {
+      "schema": { "$ref": "#/entities/UserOrgLink" },
+      "description": "User-scoped index of tenant memberships"
+    },
+    "/invitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/OrganizationInvitation" },
+      "description": "Role invitations claimable only by the verified recipient email"
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Customer organization root document"
+    },
+    "/organizations/{orgId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/OrgMember" },
+      "description": "Organization membership and RBAC role assignment"
+    },
+    "/organizations/{orgId}/endpoints/{endpointId}": {
+      "schema": { "$ref": "#/entities/Endpoint" },
+      "description": "Managed endpoint records belonging to an organization"
+    },
+    "/organizations/{orgId}/security_events/{eventId}": {
+      "schema": { "$ref": "#/entities/SecurityEvent" },
+      "description": "Normalized multi-vendor security events belonging to an organization"
+    },
+    "/organizations/{orgId}/incidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/Incident" },
+      "description": "Security incidents belonging to an organization"
+    },
+    "/organizations/{orgId}/incidents/{incidentId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/IncidentComment" },
+      "description": "Analyst comments on an organization incident"
+    },
+    "/organizations/{orgId}/vulnerabilities/{vulnId}": {
+      "schema": { "$ref": "#/entities/Vulnerability" },
+      "description": "Vulnerability records belonging to an organization"
+    },
+    "/organizations/{orgId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit log entries belonging to an organization"
+    }
+  }
+}

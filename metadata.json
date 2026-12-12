@@ -1,0 +1,6 @@
+{
+  "name": "Atto-Lang CyberShield AI",
+  "description": "Intelligent Cybersecurity. Smarter Protection. Multi-tenant cybersecurity visibility, endpoint risk management, and security operations platform by Software Solutions Technology.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
